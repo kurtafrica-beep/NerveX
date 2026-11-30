@@ -1,3 +1,4 @@
+import NerveMic from '../modules/nerve-mic/src/NerveMicModule';
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer, type AudioStatus } from 'expo-audio';
 
 // Back to playing after a recording. playsInSilentMode must be spelled out
@@ -47,6 +48,13 @@ const waitFor = (p: AudioPlayer, test: (s: AudioStatus) => boolean, ms: number) 
 // Resolves once the beep has finished playing (or after a safety timeout), so
 // callers can open the microphone without cutting the beep off or recording it.
 export async function beep(kind: Kind): Promise<void> {
+  // With a Bluetooth headset's mic open, the earbuds are in call mode and a normal
+  // sound plays silently; a call-stream tone gets through instead.
+  try {
+    if (NerveMic?.holding() && (await NerveMic.tone(kind))) return;
+  } catch {
+    // fall back to the normal beep
+  }
   try {
     const p = player(kind);
     if (!p.isLoaded) await waitFor(p, (s) => s.isLoaded, 800);

@@ -9,6 +9,8 @@ declare class NerveMicModule extends NativeModule<{}> {
   stop(): boolean;
   inputs(): MicInput[];
   recordingFrom(): MicKind | '';
+  tone(kind: 'start' | 'stop'): Promise<boolean>;
+  holding(): boolean;
 }
 
 // Android only. Null anywhere the native code isn't built in.

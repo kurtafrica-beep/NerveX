@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import android.media.ToneGenerator
 import android.os.Build
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -178,6 +179,38 @@ class NerveMicModule : Module() {
     Function<Boolean>("stop") {
       closeHeadset()
       true
+    }
+
+    // A beep on the call stream. While the headset's call link is open, ordinary
+    // media sound is held back (often silent), but call audio reaches the earbuds.
+    // "start" is one beep, "stop" two. Resolves once it has played.
+    AsyncFunction("tone") { kind: String ->
+      val gen = try {
+        ToneGenerator(AudioManager.STREAM_VOICE_CALL, 90)
+      } catch (e: Exception) {
+        return@AsyncFunction false
+      }
+      try {
+        if (kind == "stop") {
+          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
+          Thread.sleep(260)
+          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
+          Thread.sleep(200)
+        } else {
+          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 220)
+          Thread.sleep(280)
+        }
+        true
+      } catch (e: Exception) {
+        false
+      } finally {
+        gen.release()
+      }
+    }
+
+    // Whether the headset's mic is being held open right now.
+    Function<Boolean>("holding") {
+      held
     }
 
     // Every microphone Android can see right now.
