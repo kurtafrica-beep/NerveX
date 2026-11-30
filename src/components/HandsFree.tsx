@@ -11,13 +11,14 @@ import { clockText, type Recording } from '../data';
 import { C } from '../theme';
 import { Btn, T } from '../ui';
 import { AFTER_BEEP_MS, beep, wait } from '../beep';
+import { closeHeadsetMic, MIC_LABEL, micInUse, openHeadsetMic, type Mic } from '../mic';
 
 // Hands-free takes are raw WAV (about 1.9 MB a minute), so they stop by themselves
 // at 25 minutes to stay under the 50 MB upload limit.
 export const HANDS_FREE_MAX_SECONDS = 25 * 60;
 const KEEP_AWAKE_TAG = 'nerve-hands-free';
 
-type Phase = 'off' | 'listening' | 'arming' | 'recording' | 'saving';
+type Phase = 'off' | 'opening' | 'listening' | 'arming' | 'recording' | 'saving';
 
 const BASE: ExpoSpeechRecognitionOptions = {
   lang: 'en-US',
@@ -75,6 +76,15 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
   const take = useRef<{ uri: string | null; seconds: number }>({ uri: null, seconds: 0 });
   const onTake$ = useRef(onTake);
   const restart = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The headset's mic stays open for the whole hands-free session, so both the
+  // listening and the takes come from it. Left alone, the speech recognizer uses the phone's mic.
+  const [mic, setMic] = useState<Mic>('phone');
+  const picked = useRef<Mic>('phone');
+  const micCheck = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const release = useCallback(() => {
+    if (micCheck.current) clearTimeout(micCheck.current);
+    closeHeadsetMic();
+  }, []);
 
   useEffect(() => {
     onTake$.current = onTake;
@@ -100,8 +110,11 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
       if (ok) Vibration.vibrate([0, 80, 120, 80]);
     }
     if (on$.current) listen();
-    else setPhase('off');
-  }, [listen]);
+    else {
+      release();
+      setPhase('off');
+    }
+  }, [listen, release]);
 
   const stopTake = useCallback(() => {
     if (phase$.current !== 'recording') return;
@@ -119,9 +132,10 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
       ExpoSpeechRecognitionModule.stop();
     } else if (phase$.current !== 'saving') {
       ExpoSpeechRecognitionModule.abort();
+      release();
       setPhase('off');
     }
-  }, []);
+  }, [release]);
 
   // Acts on interim results too, so a command is caught as soon as it is heard.
   useSpeechRecognitionEvent('result', (ev) => {
@@ -166,7 +180,10 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
     const p = phase$.current;
     if (!on$.current) {
       if (p === 'recording' || p === 'saving') finishTake();
-      else setPhase('off');
+      else {
+        release();
+        setPhase('off');
+      }
       return;
     }
     if (p === 'arming') {
@@ -185,6 +202,9 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
           // Turned off or stopped during the beep: don't open a session nobody wants.
           if (on$.current && phase$.current === 'recording') {
             ExpoSpeechRecognitionModule.start({ ...BASE, recordingOptions: { persist: true } });
+            // A second in, check which mic the take is really coming from.
+            if (micCheck.current) clearTimeout(micCheck.current);
+            micCheck.current = setTimeout(() => setMic(micInUse(picked.current)), 1500);
           }
         });
     } else if (p === 'recording' || p === 'saving') {
@@ -225,6 +245,16 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
     }
     on$.current = true;
     await activateKeepAwakeAsync(KEEP_AWAKE_TAG).catch(() => undefined);
+    // Bluetooth earbuds take a second or two to open their mic; listening starts after.
+    setPhase('opening');
+    const got = await openHeadsetMic();
+    picked.current = got;
+    setMic(got);
+    if (!on$.current) {
+      closeHeadsetMic();
+      setPhase('off');
+      return;
+    }
     listen();
   }, [listen]);
 
@@ -235,6 +265,8 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
       if (restart.current) clearTimeout(restart.current);
       deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
       ExpoSpeechRecognitionModule.abort();
+      if (micCheck.current) clearTimeout(micCheck.current);
+      closeHeadsetMic();
     },
     [],
   );
@@ -245,7 +277,7 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
     ExpoSpeechRecognitionModule.abort();
   }, []);
 
-  return { phase, on: phase !== 'off', seconds, heard, error, turnOn, turnOff, stopTake, startNow };
+  return { phase, on: phase !== 'off', seconds, heard, error, mic, turnOn, turnOff, stopTake, startNow };
 }
 
 export function HandsFreePanel({ hf }: { hf: ReturnType<typeof useHandsFree> }) {
@@ -256,6 +288,8 @@ export function HandsFreePanel({ hf }: { hf: ReturnType<typeof useHandsFree> }) 
         ? 'Saving your take…'
         : hf.phase === 'arming'
           ? 'Starting…'
+          : hf.phase === 'opening'
+            ? 'Connecting your mic…'
           : 'Listening. Say “start” to record a take.';
   return (
     <View style={[s.panel, hf.phase === 'recording' && { borderColor: C.rec }]}>
@@ -265,6 +299,9 @@ export function HandsFreePanel({ hf }: { hf: ReturnType<typeof useHandsFree> }) 
           {status}
         </T>
       </View>
+      <T v="small" style={hf.mic === 'missed' ? { color: C.danger } : undefined}>
+        {MIC_LABEL[hf.mic]}
+      </T>
       {hf.heard ? (
         <T v="small" numberOfLines={1}>
           Heard: “{hf.heard}”
