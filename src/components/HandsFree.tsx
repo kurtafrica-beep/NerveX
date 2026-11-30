@@ -102,7 +102,9 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
   }, []);
 
   const finishTake = useCallback(async () => {
-    beep('stop');
+    // Let the recognizer fully let go of the audio first, or the beep can be swallowed.
+    await wait(350);
+    await beep('stop');
     const { uri, seconds: length } = take.current;
     take.current = { uri: null, seconds: 0 };
     if (uri && length >= 1) {
@@ -195,7 +197,7 @@ export function useHandsFree(onTake: (rec: Recording) => Promise<boolean>) {
       Vibration.vibrate(150);
       // The recognizer that heard "start" is still letting go of the audio; give it a
       // moment, play the whole beep, then open the recording session.
-      wait(150)
+      wait(400)
         .then(() => beep('start'))
         .then(() => wait(AFTER_BEEP_MS))
         .then(() => {

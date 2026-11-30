@@ -45,13 +45,21 @@ const waitFor = (p: AudioPlayer, test: (s: AudioStatus) => boolean, ms: number) 
     }
   });
 
+// How the last beep was played, for the Account screen.
+let lastBeep = '';
+export const beepNote = () => lastBeep;
+
 // Resolves once the beep has finished playing (or after a safety timeout), so
 // callers can open the microphone without cutting the beep off or recording it.
 export async function beep(kind: Kind): Promise<void> {
   // With a Bluetooth headset's mic open, the earbuds are in call mode and a normal
   // sound plays silently; a call-stream tone gets through instead.
   try {
-    if (NerveMic?.holding() && (await NerveMic.tone(kind))) return;
+    if (NerveMic?.holding()) {
+      const how = await NerveMic.tone(kind);
+      lastBeep = how ? `${kind}: ${how}` : `${kind}: call tone failed, normal beep`;
+      if (how) return;
+    } else lastBeep = `${kind}: normal beep`;
   } catch {
     // fall back to the normal beep
   }

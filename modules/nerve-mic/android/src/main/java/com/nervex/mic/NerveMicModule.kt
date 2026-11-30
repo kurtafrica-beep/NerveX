@@ -167,6 +167,61 @@ class NerveMicModule : Module() {
     modeBefore = null
   }
 
+  // The speech recognizer can reset the audio mode or drop the headset route
+  // between sessions; put them back before a tone so it reaches the earbuds.
+  @Suppress("DEPRECATION")
+  private fun reassert(am: AudioManager): String {
+    var note = ""
+    try {
+      if (am.mode != AudioManager.MODE_IN_COMMUNICATION) {
+        note += "mode was ${am.mode}; "
+        am.mode = AudioManager.MODE_IN_COMMUNICATION
+      }
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        val now = am.communicationDevice
+        if (now == null || kindOf(now.type) != "bluetooth") {
+          val dev = am.availableCommunicationDevices.firstOrNull { kindOf(it.type) == "bluetooth" }
+          if (dev != null) {
+            note += "route was ${now?.type ?: "none"}; "
+            am.setCommunicationDevice(dev)
+            Thread.sleep(300)
+          }
+        }
+      }
+    } catch (e: Exception) {
+      note += "reassert: ${e.message}; "
+    }
+    return note
+  }
+
+  // "" when no tone was played (no headset held, or the tone failed).
+  private fun playTone(kind: String): String {
+    if (!held) return ""
+    val am = audio ?: return ""
+    val note = reassert(am)
+    val gen = try {
+      ToneGenerator(AudioManager.STREAM_VOICE_CALL, 100)
+    } catch (e: Exception) {
+      return ""
+    }
+    return try {
+      if (kind == "stop") {
+        gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
+        Thread.sleep(260)
+        gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
+        Thread.sleep(200)
+      } else {
+        gen.startTone(ToneGenerator.TONE_PROP_BEEP, 220)
+        Thread.sleep(280)
+      }
+      "call tone, ${note}volume ${am.getStreamVolume(AudioManager.STREAM_VOICE_CALL)}/${am.getStreamMaxVolume(AudioManager.STREAM_VOICE_CALL)}"
+    } catch (e: Exception) {
+      ""
+    } finally {
+      gen.release()
+    }
+  }
+
   override fun definition() = ModuleDefinition {
     Name("NerveMic")
 
@@ -185,27 +240,7 @@ class NerveMicModule : Module() {
     // media sound is held back (often silent), but call audio reaches the earbuds.
     // "start" is one beep, "stop" two. Resolves once it has played.
     AsyncFunction("tone") { kind: String ->
-      val gen = try {
-        ToneGenerator(AudioManager.STREAM_VOICE_CALL, 90)
-      } catch (e: Exception) {
-        return@AsyncFunction false
-      }
-      try {
-        if (kind == "stop") {
-          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
-          Thread.sleep(260)
-          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 140)
-          Thread.sleep(200)
-        } else {
-          gen.startTone(ToneGenerator.TONE_PROP_BEEP, 220)
-          Thread.sleep(280)
-        }
-        true
-      } catch (e: Exception) {
-        false
-      } finally {
-        gen.release()
-      }
+      playTone(kind)
     }
 
     // Whether the headset's mic is being held open right now.

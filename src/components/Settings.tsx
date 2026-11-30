@@ -8,6 +8,7 @@ import { inviteCode, sendInvite } from '../invite';
 import { proText, useProSheet } from './Pro';
 import { PATH_KEYS } from '../moves';
 import { lastMic, micsSeen } from '../mic';
+import { beepNote } from '../beep';
 import { ON_WEB } from '../platform';
 import type { Reward } from './Reward';
 import { C, F } from '../theme';
@@ -81,6 +82,7 @@ export function Settings({ onClose, onError, onPreview }: { onClose: () => void;
                 Connected now: {mics.length ? mics.join(', ') : 'Phone mic'}
               </T>
               {lastMic() ? <T v="small">Last take: {lastMic()}</T> : null}
+              {beepNote() ? <T v="small">Last beep: {beepNote()}</T> : null}
             </View>
           )}
 

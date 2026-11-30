@@ -9,7 +9,7 @@ declare class NerveMicModule extends NativeModule<{}> {
   stop(): boolean;
   inputs(): MicInput[];
   recordingFrom(): MicKind | '';
-  tone(kind: 'start' | 'stop'): Promise<boolean>;
+  tone(kind: 'start' | 'stop'): Promise<string>;
   holding(): boolean;
 }
 
